@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="250" viewBox="0 0 960 250" role="img" aria-labelledby="title desc">
+  <title id="title">Jarvis for Pi Desktop</title>
+  <desc id="desc">Voice control for desktop agents. Windows preview.</desc>
+  <rect width="960" height="250" rx="24" fill="#0b1220"/>
+  <path d="M62 126h12m12-23v46m14-62v78m14-94v110m14-78v46m14-23h12" stroke="#50e3df" stroke-width="7" stroke-linecap="round"/>
+  <text x="195" y="124" fill="#f5f9ff" font-family="Segoe UI,Arial,sans-serif" font-size="66" font-weight="700" letter-spacing="8">JARVIS</text>
+  <text x="198" y="169" fill="#b8c8e0" font-family="Segoe UI,Arial,sans-serif" font-size="28">for Pi Desktop</text>
+  <rect x="700" y="52" width="204" height="34" rx="17" fill="#163d48"/>
+  <text x="802" y="75" text-anchor="middle" fill="#9af9ec" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700">WINDOWS PREVIEW</text>
+</svg>
