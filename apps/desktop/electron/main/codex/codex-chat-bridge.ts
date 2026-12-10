@@ -18,7 +18,7 @@ type Options = {
   router: BackendRouter;
   emit(channel: string, value: unknown): void;
   runtimeDirectory?: string;
-  readPiSession?: (id: string) => Promise<{ session: SessionDetail } | null>;
+  readPiSession?: (id: string) => Promise<{ session: SessionDetail; providerApiStyle?: string } | null>;
   isPiSessionBusy?: (id: string) => boolean;
 };
 let active: CodexChatBridge | null = null;
@@ -100,7 +100,10 @@ export class CodexChatBridge implements RemoteBackend {
 
   ownsPiSession(id: string): boolean { return this.aliases.has(id); }
 
-  registerPiSession(session: SessionSummary): void {
+  registerPiSession(session: SessionSummary, providerApiStyle?: string): void {
+    // Sharing a Codex owner must never replace a different provider's model,
+    // credentials or execution engine, including a local OpenAI-compatible API.
+    if (providerApiStyle !== "openai_codex_responses") return;
     if (!this.enabled || session.readOnlyReason || session.capabilities?.canPrompt === false || session.source === "remote" || session.source === "codex" || session.scheduledRun || this.options.isPiSessionBusy?.(session.id)) return;
     // Voice coordinators retain their selected Pi Live runtime and account.
     if (session.projectPath?.replaceAll("\\", "/").endsWith("/.pi-desktop/jarvis/workspace")) return;
@@ -121,7 +124,7 @@ export class CodexChatBridge implements RemoteBackend {
     if (config.syncEnabled !== true || this.options.isPiSessionBusy?.(id)) return;
     this.enabled = true;
     const detail = await this.options.readPiSession(id);
-    if (detail?.session) this.registerPiSession(detail.session);
+    if (detail?.session) this.registerPiSession(detail.session, detail.providerApiStyle);
   }
 
   constructor(options: Options) {

@@ -227,7 +227,10 @@ export function registerSessionIpc({
           .catch(() => ({ sessions: [] as RuntimeSession[] }))
       : { sessions: [] as RuntimeSession[] };
     const codex = getCodexChatBridge();
-    for (const session of [...result.sessions, ...native.sessions]) codex?.registerPiSession(session as any);
+    for (const session of [...result.sessions, ...native.sessions]) {
+      const provider = providers.find((value: any) => value.id === (session.providerId ?? defaults.defaultProviderId));
+      codex?.registerPiSession(session as any, provider?.apiStyle);
+    }
     return {
       ...result,
       runningSessionIds: [...activeTurns.keys(), ...(codex?.runningSessionIds() ?? [])],
@@ -260,7 +263,7 @@ export function registerSessionIpc({
     if (!res.session) return res;
     const session = enrichSession(res.session, providers, defaults);
     const codex = getCodexChatBridge();
-    codex?.registerPiSession(session);
+    codex?.registerPiSession(session, providers.find((value: any) => value.id === session.providerId)?.apiStyle);
     return { ...res, session: codex?.summaries().find(value => value.id === session.id) ?? session };
   });
   handle(

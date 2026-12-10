@@ -151,6 +151,76 @@ describe("loadProjectInstructions", () => {
 });
 
 describe("loadInstructionChain", () => {
+  it("loads shared owner policy, Pi policy and project policy with independent budgets", async () => {
+    root = await mkdtemp(join(tmpdir(), "pi-desktop-instructions-"));
+    const shared = join(root, "shared.md");
+    const local = join(root, "pi.md");
+    await writeFile(shared, "s".repeat(60 * 1024));
+    await writeFile(local, "Keep Pi runtime ownership.");
+    await writeFile(join(root, "AGENTS.md"), "Project conventions.");
+    const read = () => loadInstructionChain(root, undefined, local, shared);
+    expect((await read())?.entries).toEqual([
+      { source: "~/.codex/AGENTS.md", content: "s".repeat(60 * 1024) },
+      { source: "~/.pi/agent/AGENTS.md", content: "Keep Pi runtime ownership." },
+      { source: "AGENTS.md", content: "Project conventions." },
+    ]);
+    await writeFile(shared, "Updated shared owner rule.");
+    expect((await read())?.entries[0].content).toBe("Updated shared owner rule.");
+  });
+
+  it("marks an oversized shared policy without starving Pi or project instructions", async () => {
+    root = await mkdtemp(join(tmpdir(), "pi-desktop-instructions-"));
+    const shared = join(root, "shared.md");
+    const local = join(root, "pi.md");
+    await writeFile(shared, "s".repeat(129 * 1024));
+    await writeFile(local, "Pi policy.");
+    const entries = (await loadInstructionChain(root, undefined, local, shared))!.entries;
+    expect(entries[0].content).toContain("PI-Desktop truncated ~/.codex/AGENTS.md");
+    expect(entries[0].content).toContain("131072 of 132096 bytes");
+    expect(entries[1].content).toBe("Pi policy.");
+  });
+  it("loads a synchronized owner block once and keeps only the Pi runtime supplement", async () => {
+    root = await mkdtemp(join(tmpdir(), "pi-desktop-instructions-"));
+    const shared = join(root, "shared.md");
+    const local = join(root, "pi.md");
+    const ownerBlock = "<!-- BEGIN SHARED OWNER INSTRUCTIONS v2 | managed by AgentsMdSync -->\nOwner rule.\n<!-- END SHARED OWNER INSTRUCTIONS v2 -->";
+    await writeFile(shared, `${ownerBlock}\n<!-- BEGIN CODEX RUNTIME ONLY -->\nCodex producer rule.\n<!-- END CODEX RUNTIME ONLY -->\nUnmarked owner rule.`);
+    await writeFile(local, `${ownerBlock.replaceAll("\n", "\r\n")}\r\nPi runtime rule.`);
+    expect((await loadInstructionChain(root, undefined, local, shared))?.entries).toEqual([
+      { source: "~/.codex/AGENTS.md", content: `${ownerBlock}\n\nUnmarked owner rule.` },
+      { source: "~/.pi/agent/AGENTS.md", content: "Pi runtime rule." },
+    ]);
+  });
+
+  it("preserves a differing shared block instead of treating it as synchronized", async () => {
+    root = await mkdtemp(join(tmpdir(), "pi-desktop-instructions-"));
+    const shared = join(root, "shared.md");
+    const local = join(root, "pi.md");
+    const wrap = (rule: string) => `<!-- BEGIN SHARED OWNER INSTRUCTIONS v2 -->\n${rule}\n<!-- END SHARED OWNER INSTRUCTIONS v2 -->`;
+    await writeFile(shared, wrap("Owner rule."));
+    await writeFile(local, wrap("Different Pi rule."));
+    expect((await loadInstructionChain(root, undefined, local, shared))?.entries).toEqual([
+      { source: "~/.codex/AGENTS.md", content: wrap("Owner rule.") },
+      { source: "~/.pi/agent/AGENTS.md", content: wrap("Different Pi rule.") },
+    ]);
+  });
+
+  it("keeps malformed managed boundaries and omits only an empty identical mirror", async () => {
+    root = await mkdtemp(join(tmpdir(), "pi-desktop-instructions-"));
+    const shared = join(root, "shared.md");
+    const local = join(root, "pi.md");
+    const malformed = "<!-- BEGIN SHARED OWNER INSTRUCTIONS v2 -->\nIncomplete owner rule.";
+    await writeFile(shared, malformed);
+    await writeFile(local, malformed);
+    expect((await loadInstructionChain(root, undefined, local, shared))?.entries).toHaveLength(2);
+    const complete = `${malformed}\n<!-- END SHARED OWNER INSTRUCTIONS v2 -->`;
+    await writeFile(shared, complete);
+    await writeFile(local, complete);
+    expect((await loadInstructionChain(root, undefined, local, shared))?.entries).toEqual([
+      { source: "~/.codex/AGENTS.md", content: complete },
+    ]);
+  });
+
   it("loads global instructions before project instructions", async () => {
     root = await mkdtemp(join(tmpdir(), "pi-desktop-instructions-"));
     const globalPath = join(root, "global-AGENTS.md");
