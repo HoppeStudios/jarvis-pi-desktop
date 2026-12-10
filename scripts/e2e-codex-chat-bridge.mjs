@@ -12,7 +12,7 @@ register(pathToFileURL(join(root, "apps/desktop/test/helpers/ts-import-hooks.mjs
 const { IPC } = await import("@pi-desktop/shared");
 const { nativeJsonRpcWebSocketTransport } = await import("@pi-desktop/racp");
 const { CodexChatBridge } = await import("../apps/desktop/electron/main/codex/codex-chat-bridge.ts");
-const { createBackendRouter, makeRemoteSessionId } = await import("../apps/desktop/electron/main/remote/backend-router.ts");
+const { createBackendRouter, makeRemoteSessionId, ROUTE_LOCAL } = await import("../apps/desktop/electron/main/remote/backend-router.ts");
 
 const runtime = process.env.CODEX_PI_SYNC_RUNTIME;
 assert(runtime, "Explicit isolated runtime is required");
@@ -63,7 +63,7 @@ const original = { id: piId, title: "Original Pi fixture", projectPath: config.c
 let sourceBusy = false;
 let bridge = new CodexChatBridge({ router, emit, runtimeDirectory: runtime,
   isPiSessionBusy: id => id === piId && sourceBusy,
-  readPiSession: async id => id === piId ? { session: original } : null });
+  readPiSession: async id => id === piId ? { session: original, providerApiStyle: "openai_codex_responses" } : null });
 try {
   await request("initialize", { clientInfo: { name: "native-desktop-fixture", version: "1" }, capabilities: { experimentalApi: true } });
   wire.send(JSON.stringify({ method: "initialized", params: {} }));
@@ -83,7 +83,10 @@ try {
   assert.equal(detail.modelId, "gpt-6.1-sol", "Pi displays the native owner's actual model");
   const status = await bridge.invoke(IPC.invoke.agentGetStatus, [id]);
   assert.equal(status.status.isRunning, false, "Status retains the public response envelope");
-  bridge.registerPiSession({ ...original, id: "readonly-fixture", capabilities: { canPrompt: false } });
+  bridge.registerPiSession({ ...original, id: "local-qwen", modelId: "Qwen4-35B-A3B" }, "chat_completions");
+  assert.equal(bridge.ownsPiSession("local-qwen"), false, "A local provider keeps its own execution engine");
+  assert.equal(await router.route(IPC.invoke.sessionGet, [{ id: "local-qwen" }]), ROUTE_LOCAL);
+  bridge.registerPiSession({ ...original, id: "readonly-fixture", capabilities: { canPrompt: false } }, "openai_codex_responses");
   assert.equal(bridge.ownsPiSession("readonly-fixture"), false, "Native continuation refusals are preserved");
   assert(detail.messages.some(message => message.content === "Start in Codex"));
   assert(detail.messages.some(message => message.content === "Continue in Pi"));
@@ -91,7 +94,7 @@ try {
   assert(events.some(event => event.value.event?.type === "message_update"), "Real streaming update reached Pi");
   assert(notices.some(notice => notice.method === "turn/completed" && notice.params.turn.id === next.turnId), "Codex observed Pi's turn");
 
-  bridge.registerPiSession(original);
+  bridge.registerPiSession(original, "openai_codex_responses");
   sourceBusy = true;
   await assert.rejects(() => bridge.invoke(IPC.invoke.sessionGet, [{ id: piId }]), /linking is deferred/);
   sourceBusy = false;
@@ -112,9 +115,9 @@ try {
 
   bridge.close();
   bridge = new CodexChatBridge({ router, emit, runtimeDirectory: runtime,
-    readPiSession: async id => id === piId ? { session: original } : null });
+    readPiSession: async id => id === piId ? { session: original, providerApiStyle: "openai_codex_responses" } : null });
   await bridge.start();
-  bridge.registerPiSession(original);
+  bridge.registerPiSession(original, "openai_codex_responses");
   await bridge.refresh();
   const restored = (await bridge.invoke(IPC.invoke.sessionGet, [{ id: piId }])).session;
   assert.equal(restored.messages.length, 4);

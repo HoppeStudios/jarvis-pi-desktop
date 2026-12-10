@@ -11,9 +11,12 @@ const INSTRUCTION_FILE_NAMES = [
 // The global file and the project chain have independent budgets so an
 // oversized global file can never starve project instructions.
 const MAX_GLOBAL_INSTRUCTION_BYTES = 32 * 1024;
+const MAX_SHARED_INSTRUCTION_BYTES = 128 * 1024;
 const MAX_PROJECT_INSTRUCTION_BYTES = 32 * 1024;
 const GLOBAL_INSTRUCTION_PATH = join(homedir(), ".pi", "agent", "AGENTS.md");
 const GLOBAL_INSTRUCTION_SOURCE = "~/.pi/agent/AGENTS.md";
+const SHARED_INSTRUCTION_PATH = join(homedir(), ".codex", "AGENTS.md");
+const SHARED_INSTRUCTION_SOURCE = "~/.codex/AGENTS.md";
 
 export type ProjectInstruction = {
   source: string;
@@ -24,8 +27,30 @@ export type ProjectInstructions = {
   entries: ProjectInstruction[];
 };
 
+type ManagedSpan = { start: number; end: number; content: string };
+
+function managedSpan(content: string, begin: string, end: string): ManagedSpan | undefined {
+  const start = content.indexOf(begin);
+  if (start < 0 || content.indexOf(begin, start + begin.length) >= 0) return undefined;
+  const headerEnd = content.indexOf("-->", start);
+  const finish = content.indexOf(end);
+  if (headerEnd < 0 || finish <= headerEnd || content.indexOf(end, finish + end.length) >= 0) return undefined;
+  const stop = finish + end.length;
+  return { start, end: stop, content: content.slice(start, stop).replaceAll("\r\n", "\n") };
+}
+
+function withoutSpan(content: string, span: ManagedSpan): string {
+  const before = content.slice(0, span.start).trimEnd();
+  const after = content.slice(span.end).trimStart();
+  return before && after ? `${before}\n\n${after}` : before || after;
+}
+
+function sharedOwnerSpan(content: string): ManagedSpan | undefined {
+  return managedSpan(content, "<!-- BEGIN SHARED OWNER INSTRUCTIONS v2", "<!-- END SHARED OWNER INSTRUCTIONS v2 -->");
+}
+
 export function globalInstructionPath(): string {
-  return GLOBAL_INSTRUCTION_PATH;
+  return SHARED_INSTRUCTION_PATH;
 }
 
 export function isWithinRoot(
@@ -156,10 +181,32 @@ export async function loadInstructionChain(
   workspaceRoot: string | null | undefined,
   workspacePath?: string,
   globalPath = GLOBAL_INSTRUCTION_PATH,
+  sharedGlobalPath: string | undefined = globalPath === GLOBAL_INSTRUCTION_PATH ? SHARED_INSTRUCTION_PATH : undefined,
 ): Promise<ProjectInstructions | undefined> {
   const entries: ProjectInstruction[] = [];
+  let loadedOwnerBlock: string | undefined;
+  // Read the shared owner policy at every safe request boundary. Both apps
+  // therefore see atomic edits to the same file without a background copier.
+  if (sharedGlobalPath) {
+    try {
+      let content = (await readFile(sharedGlobalPath, "utf8")).trim();
+      const codexOnly = managedSpan(content, "<!-- BEGIN CODEX RUNTIME ONLY -->", "<!-- END CODEX RUNTIME ONLY -->");
+      if (codexOnly) content = withoutSpan(content, codexOnly);
+      if (content) {
+        const entry = limitInstruction(SHARED_INSTRUCTION_SOURCE, content, MAX_SHARED_INSTRUCTION_BYTES).entry;
+        loadedOwnerBlock = sharedOwnerSpan(entry.content)?.content;
+        entries.push(entry);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
   try {
-    const content = (await readFile(globalPath, "utf8")).trim();
+    let content = (await readFile(globalPath, "utf8")).trim();
+    const mirroredOwner = sharedOwnerSpan(content);
+    if (mirroredOwner && mirroredOwner.content === loadedOwnerBlock) {
+      content = withoutSpan(content, mirroredOwner);
+    }
     if (content) {
       entries.push(
         limitInstruction(GLOBAL_INSTRUCTION_SOURCE, content, MAX_GLOBAL_INSTRUCTION_BYTES)

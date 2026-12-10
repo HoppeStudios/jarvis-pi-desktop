@@ -271,6 +271,9 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         if (!result?.session) return null;
         const session = result.session;
         if (session.id !== id) throw new Error("Pi history identity mismatch");
+        const catalog = await host.call<{ providers: Array<{ id: string; apiStyle?: string }> }>("providers.list");
+        const providerApiStyle = catalog.providers.find(provider => provider.id === session.providerId)?.apiStyle;
+        if (providerApiStyle !== "openai_codex_responses") return { session, providerApiStyle };
         let messages = session.messages ?? [];
         let page = session;
         const seen = new Set<number>();
@@ -282,7 +285,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           page = older.session;
           messages = [...page.messages, ...messages];
         }
-        return { session: { ...session, messages, hasMoreBefore: false } };
+        return { session: { ...session, messages, hasMoreBefore: false }, providerApiStyle };
       },
     });
     setCodexChatBridge(codexChats);
