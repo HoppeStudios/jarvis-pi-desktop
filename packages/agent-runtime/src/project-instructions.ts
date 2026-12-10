@@ -11,9 +11,12 @@ const INSTRUCTION_FILE_NAMES = [
 // The global file and the project chain have independent budgets so an
 // oversized global file can never starve project instructions.
 const MAX_GLOBAL_INSTRUCTION_BYTES = 32 * 1024;
+const MAX_SHARED_INSTRUCTION_BYTES = 128 * 1024;
 const MAX_PROJECT_INSTRUCTION_BYTES = 32 * 1024;
 const GLOBAL_INSTRUCTION_PATH = join(homedir(), ".pi", "agent", "AGENTS.md");
 const GLOBAL_INSTRUCTION_SOURCE = "~/.pi/agent/AGENTS.md";
+const SHARED_INSTRUCTION_PATH = join(homedir(), ".codex", "AGENTS.md");
+const SHARED_INSTRUCTION_SOURCE = "~/.codex/AGENTS.md";
 
 export type ProjectInstruction = {
   source: string;
@@ -25,7 +28,7 @@ export type ProjectInstructions = {
 };
 
 export function globalInstructionPath(): string {
-  return GLOBAL_INSTRUCTION_PATH;
+  return SHARED_INSTRUCTION_PATH;
 }
 
 export function isWithinRoot(
@@ -156,8 +159,19 @@ export async function loadInstructionChain(
   workspaceRoot: string | null | undefined,
   workspacePath?: string,
   globalPath = GLOBAL_INSTRUCTION_PATH,
+  sharedGlobalPath: string | undefined = globalPath === GLOBAL_INSTRUCTION_PATH ? SHARED_INSTRUCTION_PATH : undefined,
 ): Promise<ProjectInstructions | undefined> {
   const entries: ProjectInstruction[] = [];
+  // Read the shared owner policy at every safe request boundary. Both apps
+  // therefore see atomic edits to the same file without a background copier.
+  if (sharedGlobalPath) {
+    try {
+      const content = (await readFile(sharedGlobalPath, "utf8")).trim();
+      if (content) entries.push(limitInstruction(SHARED_INSTRUCTION_SOURCE, content, MAX_SHARED_INSTRUCTION_BYTES).entry);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
   try {
     const content = (await readFile(globalPath, "utf8")).trim();
     if (content) {

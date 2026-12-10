@@ -1856,9 +1856,15 @@ same project rules as its session.
 
 ### 7.3 Project instruction chain
 
-The Electron main process first resolves the global
-`~/.pi/agent/AGENTS.md`, then project instruction files inside the
-session-bound project root when a runtime starts. For each project directory it
+The Electron main process first resolves shared owner instructions from
+`~/.codex/AGENTS.md` (up to 128 KiB), then the Pi-specific global supplement
+`~/.pi/agent/AGENTS.md` (up to 32 KiB), then project instruction files inside the
+session-bound project root when a runtime starts. Shared instruction edits in
+Settings use the same Codex owner file. Changes are read at the next safe request
+boundary before model selection and execution; they do not alter an active turn.
+No watcher, per-model copy or synchronization timer is needed. A missing shared
+file preserves standalone Pi behavior. Overflow is labelled and never consumes
+the independent project budget. For each project directory it
 uses at most one non-empty file in this order: `AGENTS.override.md`, `AGENTS.md`,
 `CLAUDE.md`, then `.claude/CLAUDE.md`. Entries are concatenated from project
 root to the target directory, so the closest file appears last and takes
